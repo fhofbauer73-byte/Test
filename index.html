@@ -1,0 +1,48 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>Vols Chambéry</title><meta name="theme-color" content="#10263a"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="icon" href="data:image/svg+xml,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27><text y=%27.9em%27 font-size=%2790%27>✈️</text></svg>"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;padding:14px;background:#10263a;color:#eef4f8;font:16px sans-serif}
+h1{margin:0;font-size:24px}h2{font-size:17px;color:#ffd23f;border-bottom:2px solid #ffd23f;padding-bottom:4px;margin-top:24px}
+p{margin:8px 0;overflow-wrap:anywhere}small{color:#a9c0d2}a{display:block;color:#ffd23f;padding:8px 0}
+</style>
+<h1>Chambéry LFLB</h1><small id="maj">Chargement…</small>
+<h2>Arrivées</h2><div id="arr"></div>
+<h2>Départs</h2><div id="dep"></div>
+<h2>Au sol</h2><div id="sol"></div>
+<h2>Autres avions à proximité</h2><div id="aut"></div>
+<small>Arrivées et départs sont déduits des positions ADS-B (estimation).</small>
+<h2>Météo (METAR et TAF)</h2><div id="met"></div>
+<h2>NOTAM et horaires</h2>
+<a href="https://seaca.avtura.net/ratt/secure/ops/CMF/data/livehcc" target="_blank" rel="noopener">Ouvrir livehcc (accès réservé)</a>
+<a href="https://sofia-briefing.aviation-civile.gouv.fr">NOTAM officiels sur SOFIA-Briefing (chercher LFLB)</a>
+<a href="https://www.chambery-airport.com">Site de l’aéroport</a>
+<script>
+const LAT=45.638,LON=5.880;
+const $=i=>document.getElementById(i);
+function fill(id,lines){$(id).replaceChildren(...(lines.length?lines:['Aucun pour le moment']).map(t=>{const p=document.createElement('p');p.textContent=t;return p}))}
+async function get(u){const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw Error(r.status);return r.text()}
+async function avions(){
+  try{
+    const d=JSON.parse(await get(`https://api.airplanes.live/v2/point/${LAT}/${LON}/30`));
+    const g={arr:[],dep:[],sol:[],aut:[]};
+    for(const a of d.ac||[]){
+      if(a.lat==null)continue;
+      const km=111*Math.hypot(a.lat-LAT,(a.lon-LON)*Math.cos(LAT*Math.PI/180));
+      const sol=a.alt_baro==='ground',v=a.baro_rate||0;
+      const k=sol?(km<3?'sol':null):(km<35&&a.alt_baro<9000&&v<-200)?'arr':(km<35&&a.alt_baro<9000&&v>200)?'dep':'aut';
+      if(k)g[k].push(`${(a.flight||a.r||a.hex).trim()} ${a.t||''}, ${sol?'au sol':a.alt_baro+' ft'}, ${Math.round(a.gs||0)} kt, ${km.toFixed(1)} km`);
+    }
+    for(const k in g)fill(k,g[k]);
+    $('maj').textContent='Avions actualisés à '+new Date().toLocaleTimeString('fr-FR');
+  }catch(e){$('maj').textContent='Avions indisponibles ('+e.message+'). Les listes affichées peuvent être anciennes.'}
+}
+async function meteo(){
+  try{fill('met',(await get('https://aviationweather.gov/api/data/metar?ids=LFLB&format=raw&taf=true')).trim().split('\n').filter(Boolean))}
+  catch(e){
+    try{
+      const c=JSON.parse(await get(`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,precipitation&wind_speed_unit=kn&timezone=Europe%2FParis`)).current;
+      fill('met',['METAR indisponible. Estimation par modèle Open-Meteo (pas une observation) :',`${c.temperature_2m} °C, vent ${c.wind_direction_10m}° ${c.wind_speed_10m} kt, rafales ${c.wind_gusts_10m} kt`,`Nuages ${c.cloud_cover} %, précipitations ${c.precipitation} mm, à ${c.time.slice(11)}`]);
+    }catch(x){fill('met',['Météo indisponible'])}
+  }
+}
+avions();meteo();setInterval(avions,15000);setInterval(meteo,300000);
+</script></html>
